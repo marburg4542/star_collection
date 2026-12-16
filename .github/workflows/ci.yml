@@ -1,0 +1,28 @@
+# ตรวจทุก push / pull request: เทสต์ API + build หน้าเว็บ
+# (Pi ดึง main ไป deploy เองทุก 2 นาที — ดูผลที่นี่ก่อน merge เข้า main)
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm test
+      - run: npm run build

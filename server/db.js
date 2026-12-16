@@ -409,6 +409,22 @@ const MIGRATIONS = [
   (db) => {
     db.exec('ALTER TABLE kids ADD COLUMN pin_hash TEXT');
   },
+
+  // สิ่งที่ทำจากบนเครื่องลูกด้วย PIN (ให้เวลา / ปลดล็อค / ล็อค / ยกเลิกการควบคุม) — ผู้ปกครองเห็นย้อนหลัง 30 วัน
+  // เซิร์ฟเวอร์ตรวจไม่ได้ว่าบนเครื่องมีคนใส่ PIN จริงไหม จึงเก็บไว้ให้ตรวจย้อนหลังได้
+  (db) => {
+    db.exec(`
+      CREATE TABLE phone_actions (
+        id INTEGER PRIMARY KEY,
+        phone_id INTEGER NOT NULL REFERENCES phones(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('grant','unlock','lock','release')),
+        minutes INTEGER,
+        requested INTEGER,
+        at TEXT NOT NULL DEFAULT ${NOW}
+      );
+      CREATE INDEX phone_actions_phone_at ON phone_actions(phone_id, at);
+    `);
+  },
 ];
 
 export function minutesFromName(name) {

@@ -25,7 +25,7 @@ import { createPush } from './push.js';
 import { createScreen } from './screen.js';
 import { createVocab } from './vocab.js';
 import { createGames } from './games.js';
-import { HttpError, bad, emoji, familyCode, oneOf, optionalText, pin, text, wholeNumber } from './validate.js';
+import { HttpError, bad, emoji, familyCode, oneOf, optionalText, parentPin, pin, text, wholeNumber } from './validate.js';
 
 export const KID_COLORS = ['pink', 'sky', 'mint', 'lemon', 'lavender', 'peach'];
 export const SEVERITIES = ['light', 'medium', 'severe'];
@@ -172,16 +172,22 @@ export function createApp(db, { appUrl, distDir, mediaDir } = {}) {
 
   // ---------- เริ่มต้นใช้งาน / เข้าเครื่อง ----------
   app.get('/api/status', (req, res) => {
-    res.json({ setup: !!getSetting(db, 'family_code_hash'), device: !!deviceAuthorized(db, req) });
+    // pinLength: แป้น PIN ผู้ปกครองส่งเองเมื่อกดครบ (PIN ตั้งได้ 4–8 หลัก · ฐานข้อมูลเก่าไม่มีค่านี้ = 4)
+    res.json({
+      setup: !!getSetting(db, 'family_code_hash'),
+      device: !!deviceAuthorized(db, req),
+      pinLength: Number(getSetting(db, 'pin_length') ?? 4),
+    });
   });
 
   app.post('/api/setup', (req, res) => {
     if (getSetting(db, 'family_code_hash')) throw new HttpError(409, 'ตั้งค่าไปแล้ว');
     const code = familyCode(req.body.familyCode);
-    const parentPin = pin(req.body.pin);
+    const newPin = parentPin(req.body.pin);
     db.transaction(() => {
       setSetting(db, 'family_code_hash', hashSecret(code));
-      setSetting(db, 'pin_hash', hashSecret(parentPin));
+      setSetting(db, 'pin_hash', hashSecret(newPin));
+      setSetting(db, 'pin_length', newPin.length);
       setSetting(db, 'family_version', 1);
     })();
     issueDevice(db, req, res);
@@ -398,16 +404,20 @@ export function createApp(db, { appUrl, distDir, mediaDir } = {}) {
   });
 
   // คืนดาวคำขอที่อนุมัติไปแล้ว (เช่น กดอนุมัติพลาด) — ดาวกลับมา ไม่นับเป็นดาวสะสม (การแลกไม่ได้ลดดาวสะสมตั้งแต่แรก)
+  // ตรวจสถานะ + คืนดาว ในรายการเดียว — กดคืนซ้ำสองเครื่องพร้อมกันจะคืนได้ครั้งเดียว
   P.post('/requests/:id/refund', (req, res) => {
-    const request = q.request.get(Number(req.params.id));
-    if (!request) throw new HttpError(404, 'ไม่พบคำขอนี้');
-    if (request.status !== 'approved') throw new HttpError(409, 'คำขอนี้ไม่ได้อยู่ในสถานะอนุมัติแล้ว');
-    const tx = db.prepare("SELECT * FROM transactions WHERE request_id = ? AND type = 'redeem' AND voided_at IS NULL").get(request.id);
-    if (tx) voidTransaction(tx);
-    else {
-      db.prepare("UPDATE requests SET status = 'cancelled' WHERE id = ?").run(request.id);
-      changed('stars');
-    }
+    const request = db.transaction(() => {
+      const found = q.request.get(Number(req.params.id));
+      if (!found) throw new HttpError(404, 'ไม่พบคำขอนี้');
+      if (found.status !== 'approved') throw new HttpError(409, 'คำขอนี้ไม่ได้อยู่ในสถานะอนุมัติแล้ว');
+      const tx = db.prepare("SELECT * FROM transactions WHERE request_id = ? AND type = 'redeem' AND voided_at IS NULL").get(found.id);
+      if (tx) voidTransaction(tx);
+      else {
+        db.prepare("UPDATE requests SET status = 'cancelled' WHERE id = ?").run(found.id);
+        changed('stars');
+      }
+      return found;
+    })();
     changed('requests');
     res.json({ ok: true, stars: request.cost });
   });
@@ -617,8 +627,13 @@ export function createApp(db, { appUrl, distDir, mediaDir } = {}) {
     if (!checkSecret(String(req.body.currentPin ?? ''), getSetting(db, 'pin_hash'))) {
       throw bad('PIN เดิมไม่ถูกต้อง');
     }
-    setSetting(db, 'pin_hash', hashSecret(pin(req.body.newPin)));
-    screen.pokeAll(); // มือถือลูกใช้ PIN นี้ปลดล็อคตอนไม่มีเน็ต ต้องได้ของใหม่
+    const newPin = parentPin(req.body.newPin);
+    if (checkSecret(newPin, getSetting(db, 'phone_pin_hash'))) throw bad('PIN เว็บต้องไม่ซ้ำกับ PIN มือถือ');
+    db.transaction(() => {
+      setSetting(db, 'pin_hash', hashSecret(newPin));
+      setSetting(db, 'pin_length', newPin.length);
+    })();
+    screen.pokeAll(); // มือถือรุ่นเก่าหรือที่ยังไม่ได้ตั้ง PIN มือถือ ใช้ PIN นี้ปลดล็อคตอนไม่มีเน็ต ต้องได้ของใหม่
     res.json({ ok: true });
   });
 

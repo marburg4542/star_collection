@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Sheet } from './ui.jsx';
 
-/** แป้นใส่ PIN 4 หลัก — ครบ 4 ตัวส่งเองอัตโนมัติ; onSubmit คืน error message ถ้าผิด */
-export function PinPad({ open, onClose, onSubmit, title = 'ใส่ PIN ผู้ปกครอง' }) {
+/** แป้นใส่ PIN length หลัก (PIN ผู้ปกครอง 4–8 · รหัสเด็ก 4) — ครบแล้วส่งเองอัตโนมัติ; onSubmit คืน error message ถ้าผิด */
+export function PinPad({ open, onClose, onSubmit, title = 'ใส่ PIN ผู้ปกครอง', length = 4 }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -16,7 +16,7 @@ export function PinPad({ open, onClose, onSubmit, title = 'ใส่ PIN ผู�
   }, [open]);
 
   useEffect(() => {
-    if (pin.length !== 4 || busy) return;
+    if (pin.length !== length || busy) return;
     setBusy(true);
     Promise.resolve(onSubmit(pin))
       .then((err) => {
@@ -27,28 +27,28 @@ export function PinPad({ open, onClose, onSubmit, title = 'ใส่ PIN ผู�
         }
       })
       .finally(() => setBusy(false));
-  }, [pin, busy, onSubmit]);
+  }, [pin, busy, onSubmit, length]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => {
-      if (/^\d$/.test(e.key)) setPin((p) => (p.length < 4 ? p + e.key : p));
+      if (/^\d$/.test(e.key)) setPin((p) => (p.length < length ? p + e.key : p));
       if (e.key === 'Backspace') setPin((p) => p.slice(0, -1));
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, length]);
 
   const press = (d) => {
     setError('');
-    setPin((p) => (p.length < 4 ? p + d : p));
+    setPin((p) => (p.length < length ? p + d : p));
   };
 
   return (
     <Sheet open={open} onClose={onClose} title={title}>
       <div className="pb-4 pt-2">
-        <div key={shake} className={`mb-2 flex justify-center gap-4 ${shake ? 'animate-shake' : ''}`} aria-live="polite">
-          {[0, 1, 2, 3].map((i) => (
+        <div key={shake} className={`mb-2 flex justify-center ${length > 6 ? 'gap-3' : 'gap-4'} ${shake ? 'animate-shake' : ''}`} aria-live="polite">
+          {Array.from({ length }, (_, i) => (
             <span
               key={i}
               className={`size-4 rounded-full border-2 transition-colors ${i < pin.length ? 'border-line bg-pink-400' : 'border-lilac'}`}

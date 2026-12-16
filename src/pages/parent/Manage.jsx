@@ -521,6 +521,7 @@ function SystemTab() {
 }
 
 function PinSheet({ open, onClose }) {
+  const { loadStatus } = useStore();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
@@ -531,12 +532,13 @@ function PinSheet({ open, onClose }) {
 
   async function submit(e) {
     e.preventDefault();
-    if (!/^\d{4}$/.test(next)) return toast.error('PIN ใหม่ต้องเป็นตัวเลข 4 หลัก');
+    if (!/^\d{4,8}$/.test(next)) return toast.error('PIN ใหม่ต้องเป็นตัวเลข 4–8 หลัก');
     if (next !== again) return toast.error('PIN ใหม่ทั้งสองช่องไม่ตรงกัน');
     setBusy(true);
     try {
       await api.put('/api/parent/pin', { currentPin: current, newPin: next });
       toast.success('เปลี่ยน PIN แล้ว');
+      loadStatus(); // แป้น PIN หน้าแรกต้องรู้ความยาวใหม่
       onClose();
     } catch (err) {
       toast.error(err.message);
@@ -555,7 +557,7 @@ function PinSheet({ open, onClose }) {
         className="field text-center tracking-[0.4em]"
         type="password"
         inputMode="numeric"
-        maxLength={4}
+        maxLength={8}
         value={value}
         onChange={(e) => set(e.target.value.replace(/\D/g, ''))}
         autoComplete="off"

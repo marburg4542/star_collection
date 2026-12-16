@@ -10,7 +10,7 @@ import { PinPad } from '../components/PinPad.jsx';
 import { ModeSwitch } from '../components/ModeSwitch.jsx';
 
 export default function Home() {
-  const { data, isParent, enterParent } = useStore();
+  const { data, status, isParent, enterParent } = useStore();
   const location = useLocation();
   const navigate = useNavigate();
   const [pinOpen, setPinOpen] = useState(!!location.state?.askPin);
@@ -97,7 +97,7 @@ export default function Home() {
       )}
 
       <InstallHint />
-      <PinPad open={pinOpen} onClose={closePin} onSubmit={submitPin} />
+      <PinPad open={pinOpen} onClose={closePin} onSubmit={submitPin} length={status?.pinLength ?? 4} />
     </main>
   );
 }

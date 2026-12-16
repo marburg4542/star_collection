@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
-import { returnSummary, silentHint } from '../screen.js';
+import { returnSummary, silentHint, today, versionAtLeast } from '../screen.js';
+import { checkSecret } from '../auth.js';
 
 let server;
 let base;
@@ -67,7 +68,7 @@ let kidA;
 let kidB;
 
 test('ตั้งค่าครั้งแรกได้ครั้งเดียว', async () => {
-  assert.deepEqual((await mom.get('/api/status')).body, { setup: false, device: false });
+  assert.deepEqual((await mom.get('/api/status')).body, { setup: false, device: false, pinLength: 4 });
   assert.equal((await mom.post('/api/setup', { familyCode: 'abc', pin: '1234' })).status, 400);
   const res = await mom.post('/api/setup', { familyCode: ' Star-Home ', pin: '1234' });
   assert.equal(res.status, 200);
@@ -432,15 +433,19 @@ test('เปลี่ยนรหัสครอบครัวแล้วเ�
 // แอปบนมือถือลูกส่ง token ใน Authorization ไม่ใช้คุกกี้
 function phoneClient() {
   let token = '';
-  async function call(method, url, body) {
+  async function call(method, url, body, headers = {}) {
     const res = await fetch(base + url, {
       method,
-      headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+      headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, body: await res.json() };
   }
-  return { get: (u) => call('GET', u), post: (u, b = {}) => call('POST', u, b), setToken: (t) => (token = t) };
+  return {
+    get: (u, headers) => call('GET', u, undefined, headers),
+    post: (u, b = {}) => call('POST', u, b),
+    setToken: (t) => (token = t),
+  };
 }
 const phone = phoneClient();
 const grantOf = async () => (await phone.get('/api/phone/state')).body.grantMinutes;
@@ -855,6 +860,129 @@ test('บล็อคแอป: เลือกแอปที่ห้ามเ
     assert.equal(st.requests.find((r) => r.id === req3.body.id).status, 'rejected');
     assert.equal((await mom.get('/api/state')).body.appRequests.length, 0);
     assert.equal((await mom.put(blockUrl, { apps: [] })).status, 200);
+  } finally {
+    app.locals.push.notify = realNotify;
+  }
+});
+
+test('วันที่ตามนาฬิกาเซิร์ฟเวอร์: เครื่องเลื่อนวันที่แล้วไม่ได้โควตาใหม่', async () => {
+  const fake = '2099-01-01';
+  const st = (await phone.get(`/api/phone/state?day=${fake}`)).body;
+  assert.equal(st.day, today(), 'ไม่เชื่อ ?day= ของเครื่อง');
+  assert.equal(st.timeZone, 'Asia/Bangkok');
+  assert.ok(Math.abs(st.serverTime - Date.now()) < 5_000);
+
+  const used = st.usedHereSec + 600;
+  await phone.post('/api/phone/report', { day: fake, usedSec: used });
+  assert.equal((await phone.get('/api/phone/state')).body.usedHereSec, used, 'รายงานลงวันนี้ของเซิร์ฟเวอร์');
+  await phone.post('/api/phone/report', { day: fake, usedSec: 0 }); // เครื่องล้างยอดตัวเองแล้ว
+  assert.equal((await phone.get('/api/phone/state')).body.usedHereSec, used, 'ยอดของวันไม่ลดลง');
+
+  await phone.post('/api/phone/report', {
+    usedSec: used,
+    appUsage: [{ day: fake, apps: [{ pkg: 'com.example.game', label: 'Game', sec: 60 }] }],
+  });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_usage WHERE day = ?').get(fake).n, 0, 'รายงานรายแอปวันอื่นไม่รับ');
+
+  const before = await grantOf();
+  const res = await phone.post('/api/phone/grants', { clientId: 'future-1', day: fake, minutes: 30 });
+  assert.deepEqual(res.body, { ok: true, applied: false, minutes: 0 }, 'ตอบ ok เครื่องจะได้ไม่ส่งวนซ้ำ');
+  assert.equal(await grantOf(), before);
+});
+
+test('PIN มือถือ: แยกจาก PIN เว็บ และส่งให้เฉพาะแอป 2.9 ขึ้นไป', async () => {
+  assert.ok(versionAtLeast('2.10', '2.9') && versionAtLeast('2.9', '2.9') && !versionAtLeast('2.8', '2.9') && !versionAtLeast(undefined, '2.9'));
+  const v29 = { 'x-kidlock-version': '2.9' };
+  assert.equal((await mom.get('/api/parent/phones')).body.phonePin.set, false);
+  let st = (await phone.get('/api/phone/state', v29)).body;
+  assert.equal(st.pinKind, 'web', 'ยังไม่ตั้ง PIN มือถือ → ใช้ PIN เว็บไปก่อน');
+  assert.ok(checkSecret('4321', st.pinHash));
+  assert.equal(st.pinLength, 4);
+
+  assert.equal((await kidPhone.put('/api/parent/phone-pin', { pin: '246810' })).status, 401, 'เด็กตั้งเองไม่ได้');
+  assert.equal((await mom.put('/api/parent/phone-pin', { pin: '1234' })).status, 400, 'ต้อง 6–8 หลัก');
+  assert.equal((await mom.put('/api/parent/pin', { currentPin: '4321', newPin: '864200' })).status, 200);
+  assert.equal((await mom.put('/api/parent/phone-pin', { pin: '864200' })).status, 400, 'ห้ามซ้ำกับ PIN เว็บ');
+  assert.equal((await mom.put('/api/parent/phone-pin', { pin: '2468101' })).status, 200);
+  assert.equal((await mom.put('/api/parent/pin', { currentPin: '864200', newPin: '2468101' })).status, 400, 'PIN เว็บก็ห้ามซ้ำกับ PIN มือถือ');
+  assert.equal((await mom.put('/api/parent/pin', { currentPin: '864200', newPin: '4321' })).status, 200);
+  assert.equal((await mom.get('/api/status')).body.pinLength, 4);
+  assert.equal((await mom.get('/api/parent/phones')).body.phonePin.set, true);
+
+  st = (await phone.get('/api/phone/state', v29)).body;
+  assert.equal(st.pinKind, 'phone');
+  assert.equal(st.pinLength, 7);
+  assert.ok(checkSecret('2468101', st.pinHash));
+  assert.ok(!checkSecret('4321', st.pinHash), 'แฮชของ PIN เว็บไม่ออกไปที่เครื่องรุ่นใหม่');
+  assert.equal((await phone.get('/api/phone/state', { 'x-kidlock-version': '2.10' })).body.pinKind, 'phone');
+  const old = (await phone.get('/api/phone/state', { 'x-kidlock-version': '2.8' })).body;
+  assert.equal(old.pinKind, 'web', 'แอป 2.8 มีแป้น 4 หลัก ใส่ PIN มือถือไม่ได้ จึงยังได้ PIN เว็บ');
+  assert.equal((await phone.get('/api/phone/state')).body.pinKind, 'web');
+});
+
+test('ทำจากบนเครื่อง: เพดานเวลาที่ให้ต่อวัน แจ้งผู้ปกครองทุกครั้ง และเก็บประวัติ', async () => {
+  const sent = [];
+  const realNotify = app.locals.push.notify;
+  app.locals.push.notify = (target, payload) => sent.push({ target, payload });
+  try {
+    assert.equal((await mom.get('/api/parent/phones')).body.phoneGrantCap, 180, 'ค่าเริ่มต้น 3 ชม.');
+    assert.equal((await mom.put('/api/parent/phone-grant-cap', { minutes: 601 })).status, 400);
+    assert.equal((await kidPhone.put('/api/parent/phone-grant-cap', { minutes: 600 })).status, 401);
+    assert.equal((await mom.put('/api/parent/phone-grant-cap', { minutes: 20 })).status, 200);
+
+    const base = await grantOf();
+    assert.deepEqual((await phone.post('/api/phone/grants', { clientId: 'cap-1', minutes: 15 })).body, { ok: true, applied: true, minutes: 15 });
+    assert.deepEqual((await phone.post('/api/phone/grants', { clientId: 'cap-2', minutes: 15 })).body, { ok: true, applied: true, minutes: 5 });
+    assert.deepEqual((await phone.post('/api/phone/grants', { clientId: 'cap-3', minutes: 10 })).body, { ok: true, applied: false, minutes: 0 });
+    assert.equal((await phone.post('/api/phone/grants', { clientId: 'cap-1', minutes: 15 })).body.applied, false, 'ส่งซ้ำไม่นับซ้ำ');
+    assert.equal(await grantOf(), base + 20, 'ไม่เกินเพดาน');
+    await mom.post(`/api/parent/kids/${kidA}/screen-grants`, { minutes: 30 });
+    assert.equal(await grantOf(), base + 50, 'เพดานใช้กับเวลาที่ให้จากบนเครื่องเท่านั้น');
+
+    assert.equal(sent.length, 3, 'แจ้งทุกครั้ง ยกเว้นที่ส่งซ้ำ');
+    assert.ok(sent.every((n) => n.target.role === 'parent'));
+    assert.match(sent[0].payload.title, /ให้เวลาเพิ่ม 15 นาทีจากบนเครื่อง/);
+    assert.match(sent[1].payload.body, /เกินเพดานวันละ 20 นาที/);
+
+    const id = (await mom.get('/api/parent/phones')).body.phones[0].id;
+    await mom.post(`/api/parent/phones/${id}/lock`, { locked: true });
+    const lockChangedAt = (await phone.get('/api/phone/state')).body.phone.lockChangedAt;
+    assert.equal((await phone.post('/api/phone/unlock', { lockChangedAt })).body.applied, true);
+    assert.match(sent.at(-1).payload.title, /ปลดล็อคจากบนเครื่อง/);
+    const count = sent.length;
+    await phone.post('/api/phone/lock');
+    await phone.post('/api/phone/unlock', { lockChangedAt: '2000-01-01T00:00:00.000Z' }); // ล็อคเก่า ไม่ปลด
+    assert.equal(sent.length, count, 'ล็อคจากบนเครื่อง / ปลดไม่สำเร็จ ไม่ต้องแจ้ง');
+    await phone.post('/api/phone/unlock', { lockChangedAt: (await phone.get('/api/phone/state')).body.phone.lockChangedAt });
+
+    const actions = (await mom.get(`/api/parent/kids/${kidA}/app-usage`)).body.phoneActions;
+    assert.deepEqual(
+      actions.slice(0, 6).map((a) => [a.kind, a.minutes, a.requested]).reverse(), // ล่าสุด 6 รายการ (เทสต์ก่อนหน้าก็ปลดล็อคจากเครื่อง)
+      [['grant', 15, 15], ['grant', 5, 15], ['grant', 0, 10], ['unlock', null, null], ['lock', null, null], ['unlock', null, null]],
+    );
+    assert.equal((await kidPhone.get(`/api/parent/kids/${kidA}/app-usage`)).status, 401);
+  } finally {
+    app.locals.push.notify = realNotify;
+    await mom.put('/api/parent/phone-grant-cap', { minutes: 180 });
+  }
+});
+
+test('เวลาอัตโนมัติถูกปิด (แอป 2.9+) แจ้งผู้ปกครอง · แอปรุ่นเก่าที่ไม่ส่งค่านี้ไม่แจ้ง', async () => {
+  const sent = [];
+  const realNotify = app.locals.push.notify;
+  app.locals.push.notify = (target, payload) => sent.push({ target, payload });
+  try {
+    const all = { admin: true, accessibility: true, usage: true, notifications: true, location: true, battery: true };
+    const report = (protections) => phone.post('/api/phone/report', { usedSec: 0, mode: 'standard', protections });
+    await report(all);
+    await report(all);
+    const reported = (await mom.get('/api/parent/phones')).body.phones[0].report.protections;
+    assert.equal('autoTime' in reported, false, 'รุ่นเก่าไม่ส่งมา ก็ไม่ใส่ (หน้าเว็บไม่ขึ้นว่าปิด)');
+    assert.equal(sent.length, 0);
+    await report({ ...all, autoTime: true });
+    await report({ ...all, autoTime: false });
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].payload.title, /เวลาอัตโนมัติ/);
   } finally {
     app.locals.push.notify = realNotify;
   }

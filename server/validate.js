@@ -1,5 +1,5 @@
 // ตรวจข้อมูลที่ส่งเข้ามา — ผิดเมื่อไหร่โยน HttpError ข้อความภาษาไทย ตัวจัดการ error ท้าย app.js ส่งกลับให้เอง
-import { isValidPin, normalizeFamilyCode } from './auth.js';
+import { isValidParentPin, isValidPhonePin, isValidPin, normalizeFamilyCode } from './auth.js';
 
 export class HttpError extends Error {
   constructor(status, message, code = 'bad') {
@@ -44,5 +44,13 @@ export function familyCode(value) {
 }
 export function pin(value) {
   if (!isValidPin(value)) throw bad('PIN ต้องเป็นตัวเลข 4 หลัก');
+  return String(value);
+}
+export function parentPin(value) {
+  if (!isValidParentPin(value)) throw bad('PIN ผู้ปกครองต้องเป็นตัวเลข 4–8 หลัก');
+  return String(value);
+}
+export function phonePin(value) {
+  if (!isValidPhonePin(value)) throw bad('PIN มือถือต้องเป็นตัวเลข 6–8 หลัก');
   return String(value);
 }

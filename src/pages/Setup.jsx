@@ -18,7 +18,7 @@ export default function Setup() {
     e.preventDefault();
     setError('');
     if (code.trim().length < 6) return setError('รหัสครอบครัวต้องยาวอย่างน้อย 6 ตัวอักษร');
-    if (!/^\d{4}$/.test(pin)) return setError('PIN ต้องเป็นตัวเลข 4 หลัก');
+    if (!/^\d{4,8}$/.test(pin)) return setError('PIN ต้องเป็นตัวเลข 4–8 หลัก');
     if (pin !== pin2) return setError('PIN ทั้งสองช่องไม่ตรงกัน');
     setBusy(true);
     try {
@@ -53,13 +53,13 @@ export default function Setup() {
             <label className="label" htmlFor="pin">
               PIN ผู้ปกครอง
             </label>
-            <input id="pin" className="field text-center tracking-[0.4em]" type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} autoComplete="new-password" />
+            <input id="pin" className="field text-center tracking-[0.4em]" type="password" inputMode="numeric" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} autoComplete="new-password" />
           </div>
           <div>
             <label className="label" htmlFor="pin2">
               ใส่ PIN อีกครั้ง
             </label>
-            <input id="pin2" className="field text-center tracking-[0.4em]" type="password" inputMode="numeric" maxLength={4} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} autoComplete="new-password" />
+            <input id="pin2" className="field text-center tracking-[0.4em]" type="password" inputMode="numeric" maxLength={8} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} autoComplete="new-password" />
           </div>
         </div>
         <p className="-mt-2 text-sm text-mute">ตัวเลข 4 หลัก ใช้เข้าโหมดให้ดาว/หักดาว/อนุมัติ — อย่าบอกเด็กๆ นะ</p>

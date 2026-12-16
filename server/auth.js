@@ -17,6 +17,9 @@ const newToken = () => crypto.randomBytes(32).toString('base64url');
 // รหัสครอบครัวไม่สนตัวพิมพ์เล็ก/ใหญ่และช่องว่างหัวท้าย — เด็ก/ปู่ย่าพิมพ์ง่ายขึ้น
 export const normalizeFamilyCode = (code) => String(code ?? '').trim().toLowerCase();
 export const isValidPin = (pin) => /^\d{4}$/.test(String(pin ?? ''));
+// PIN ผู้ปกครองบนเว็บยาว 4–8 หลัก · PIN บนมือถือลูกต้อง 6–8 หลัก (แฮชถูกเก็บบนเครื่องลูก จึงต้องเดายากกว่า)
+export const isValidParentPin = (pin) => /^\d{4,8}$/.test(String(pin ?? ''));
+export const isValidPhonePin = (pin) => /^\d{6,8}$/.test(String(pin ?? ''));
 export const hashSecret = (s) => bcrypt.hashSync(s, 10);
 export const checkSecret = (s, hash) => !!hash && bcrypt.compareSync(s, hash);
 
