@@ -18,8 +18,6 @@ export const PROTECTIONS = ['admin', 'accessibility', 'usage', 'notifications', 
 // autoTime (แอป 2.9+): ปิดเวลาอัตโนมัติแล้วเลื่อนวันที่ = ได้เวลาเล่นวันใหม่ / หนีเวลานอน
 export const REQUIRED = { owner: ['usage'], standard: ['admin', 'accessibility', 'usage', 'autoTime'] };
 export const PROTECTION_NAMES = { admin: 'ผู้ดูแลอุปกรณ์', accessibility: 'การช่วยเหลือพิเศษ', usage: 'สิทธิ์ดูการใช้งาน', autoTime: 'เวลาอัตโนมัติ' };
-// แอปรุ่นนี้ขึ้นไปรับ PIN มือถือ (6–8 หลัก) ได้ · รุ่นเก่ามีแป้น 4 หลัก จึงยังได้ PIN เว็บ
-export const PHONE_PIN_MIN_VERSION = '2.9';
 // ให้เวลาเพิ่มจากบนเครื่อง (ใส่ PIN) ได้ไม่เกินเท่านี้ต่อวันต่อเด็ก — ผู้ปกครองเปลี่ยนได้ในหน้า "มือถือ"
 export const DEFAULT_PHONE_GRANT_CAP = 180;
 // เครื่องส่งสัญญาณทุกนาทีตอนเปิดใช้ และทุก ~20 นาทีตอนหลับ — เงียบเกินนี้แจ้งผู้ปกครอง
@@ -48,18 +46,6 @@ export const nowIso = () => new Date().toISOString();
 export const clockFmt = new Intl.DateTimeFormat('th-TH', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 export const isoOrNull = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null);
 export const intOrNull = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
-
-/** รุ่นแอป a ใหม่เท่าหรือกว่า b ไหม (เทียบทีละส่วน: 2.10 ใหม่กว่า 2.9) — ไม่รู้รุ่น = false */
-export function versionAtLeast(a, b) {
-  if (typeof a !== 'string' || !/^\d+(\.\d+)*$/.test(a)) return false;
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d) return d > 0;
-  }
-  return true;
-}
 
 export function minutesText(ms) {
   const m = Math.max(1, Math.round(ms / 60_000));

@@ -628,12 +628,11 @@ export function createApp(db, { appUrl, distDir, mediaDir } = {}) {
       throw bad('PIN เดิมไม่ถูกต้อง');
     }
     const newPin = parentPin(req.body.newPin);
-    if (checkSecret(newPin, getSetting(db, 'phone_pin_hash'))) throw bad('PIN เว็บต้องไม่ซ้ำกับ PIN มือถือ');
     db.transaction(() => {
       setSetting(db, 'pin_hash', hashSecret(newPin));
       setSetting(db, 'pin_length', newPin.length);
     })();
-    screen.pokeAll(); // มือถือรุ่นเก่าหรือที่ยังไม่ได้ตั้ง PIN มือถือ ใช้ PIN นี้ปลดล็อคตอนไม่มีเน็ต ต้องได้ของใหม่
+    screen.pokeAll(); // มือถือลูกใช้ PIN นี้ปลดล็อคตอนไม่มีเน็ต ต้องได้ของใหม่
     res.json({ ok: true });
   });
 

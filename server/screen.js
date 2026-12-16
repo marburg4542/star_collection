@@ -5,9 +5,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { getSetting, setSetting } from './db.js';
-import { checkSecret, guessLimiter, hashSecret } from './auth.js';
+import { guessLimiter } from './auth.js';
 import { isPhoneOnline, notifyPhones, phoneEventsHandler } from './events.js';
-import { HttpError, bad, phonePin, text, wholeNumber } from './validate.js';
+import { HttpError, bad, text, wholeNumber } from './validate.js';
 import { STARTER_SITES, STARTER_WORDS, getWebBlock, readWebBlock, saveWebBlock } from './webblock.js';
 import { createAppBlock } from './appblock.js';
 import {
@@ -21,7 +21,6 @@ import {
   LOCK_REASONS,
   MODES,
   PROTECTION_NAMES,
-  PHONE_PIN_MIN_VERSION,
   DEFAULT_PHONE_GRANT_CAP,
   SILENT_MS,
   SILENT_CHECK_MS,
@@ -33,7 +32,6 @@ import {
   nowIso,
   isoOrNull,
   intOrNull,
-  versionAtLeast,
   minutesText,
   classifyReturn,
   returnSummary,
@@ -50,7 +48,7 @@ import {
   readLocation,
 } from './screenInput.js';
 // ที่ไฟล์อื่น/เทสต์ใช้จาก screen.js มาก่อน
-export { today, yesterday, TIME_REQUEST_MINUTES, PHONE_PIN_MIN_VERSION, DEFAULT_PHONE_GRANT_CAP, SILENT_MS, DEFAULT_RULES, versionAtLeast, classifyReturn, returnSummary, readRules, mergeSessions, silentHint } from './screenInput.js';
+export { today, yesterday, TIME_REQUEST_MINUTES, DEFAULT_PHONE_GRANT_CAP, SILENT_MS, DEFAULT_RULES, classifyReturn, returnSummary, readRules, mergeSessions, silentHint } from './screenInput.js';
 
 const parse = (json, fallback = null) => {
   try {
@@ -216,25 +214,16 @@ export function createScreen({ db, push, changed, mustKid, mustReward, kidStars,
   const rulesOf = (kidId) => parse(s.rules.get(kidId)?.rules, DEFAULT_RULES);
   const phoneGrantCap = () => Number(getSetting(db, 'phone_grant_cap') ?? DEFAULT_PHONE_GRANT_CAP);
 
-  /** PIN ที่เครื่องใช้ตรวจตอนไม่มีเน็ต: PIN มือถือ (ถ้าตั้งแล้วและแอปรับได้) ไม่งั้น PIN เว็บ */
-  function pinFor(appVersion) {
-    const phoneHash = getSetting(db, 'phone_pin_hash');
-    if (phoneHash && versionAtLeast(appVersion, PHONE_PIN_MIN_VERSION)) {
-      return { pinHash: phoneHash, pinLength: Number(getSetting(db, 'phone_pin_length') ?? 6), pinKind: 'phone' };
-    }
-    return { pinHash: getSetting(db, 'pin_hash'), pinLength: Number(getSetting(db, 'pin_length') ?? 4), pinKind: 'web' };
-  }
-
   /** ทำอะไรจากบนเครื่องด้วย PIN → เก็บประวัติ (ต้องเรียกใน transaction ที่ตรวจซ้ำแล้ว) */
   const notePhoneAction = (phone, kind, minutes = null, requested = null) =>
     s.insertPhoneAction.run(phone.id, kind, minutes, requested, nowIso());
 
-  /** แจ้งผู้ปกครองว่ามีคนใส่ PIN บนเครื่องลูก — ถ้าไม่ได้ทำเอง แปลว่า PIN มือถือรั่ว */
+  /** แจ้งผู้ปกครองว่ามีคนใส่ PIN บนเครื่องลูก — ถ้าไม่ได้ทำเอง แปลว่า PIN รั่ว */
   function alertPhoneAction(phone, title, body) {
     const kid = mustKid(phone.kid_id);
     push.notify(
       { role: 'parent' },
-      { title: `${kid.avatar} ${kid.name}: ${title}`, body: `${body} · บน ${phone.name} (ถ้าไม่ได้ทำเอง ให้เปลี่ยน PIN มือถือ)`, url: '/parent/phones', tag: `action-${phone.id}-${Date.now()}` },
+      { title: `${kid.avatar} ${kid.name}: ${title}`, body: `${body} · บน ${phone.name} (ถ้าไม่ได้ทำเอง ให้เปลี่ยน PIN ผู้ปกครอง)`, url: '/parent/phones', tag: `action-${phone.id}-${Date.now()}` },
     );
   }
   const phoneIdsOf = (kidId) => s.phoneIdsOfKid.all(kidId).map((r) => r.id);
@@ -280,7 +269,7 @@ export function createScreen({ db, push, changed, mustKid, mustReward, kidStars,
     next();
   }
 
-  function phoneState(phone, day, appVersion) {
+  function phoneState(phone, day) {
     const kid = mustKid(phone.kid_id);
     const stars = kidStars(kid.id);
     return {
@@ -304,7 +293,9 @@ export function createScreen({ db, push, changed, mustKid, mustReward, kidStars,
       usedElsewhereSec: s.usedElsewhere.get({ kidId: kid.id, day, phoneId: phone.id }).v,
       // ยอดที่เครื่องนี้เคยรายงานของวันนี้ — แอป 2.9+ ใช้เป็นค่าขั้นต่ำ (ล้างข้อมูล/เลื่อนวันที่ แล้วเวลาไม่กลับเป็น 0)
       usedHereSec: s.usedHere.get(phone.id, day)?.used_sec ?? 0,
-      ...pinFor(appVersion),
+      // PIN ผู้ปกครอง (แฮช) — เครื่องใช้ตรวจตอนไม่มีเน็ต · แอป 2.9+ ใช้ความยาวทำแป้น (PIN ตั้งได้ 4–8 หลัก)
+      pinHash: getSetting(db, 'pin_hash'),
+      pinLength: Number(getSetting(db, 'pin_length') ?? 4),
       webBlock: getWebBlock(db),
       rewards: s.screenRewards.all(),
       requests: s.kidScreenRequests.all(kid.id),
@@ -336,9 +327,8 @@ export function createScreen({ db, push, changed, mustKid, mustReward, kidStars,
   F.get('/events', (req, res) => phoneEventsHandler(req.phone.id, () => changed('phones'))(req, res));
 
   // วันนี้ตามนาฬิกาเซิร์ฟเวอร์เสมอ (เครื่องส่ง ?day= มาด้วย แต่ไม่เชื่อ — เลื่อนวันที่ในเครื่องแล้วต้องไม่ได้โควตาใหม่)
-  // แอป 2.9+ บอกรุ่นใน X-KidLock-Version เพื่อรับ PIN มือถือ
   F.get('/state', (req, res) => {
-    res.json(phoneState(req.phone, today(), req.get('x-kidlock-version')));
+    res.json(phoneState(req.phone, today()));
   });
 
   // เครื่องรายงานทุกนาที: เวลาที่ใช้วันนี้ (ยอดสะสม) + กำลังล็อคเพราะอะไร
@@ -656,22 +646,8 @@ export function createScreen({ db, push, changed, mustKid, mustReward, kidStars,
         ),
         timeRequests: s.timeRequests.all(),
         appRequests: appBlock.pendingRequests(),
-        // PIN มือถือ: ยังไม่ตั้ง = เครื่องลูกเก็บแฮชของ PIN เว็บไว้ (หน้าเว็บขึ้นป้ายเตือน)
-        phonePin: { set: !!getSetting(db, 'phone_pin_hash'), minVersion: PHONE_PIN_MIN_VERSION },
         phoneGrantCap: phoneGrantCap(),
       });
-    });
-
-    // PIN มือถือ 6–8 หลัก แยกจาก PIN เว็บ — เครื่องลูกใช้ตรวจตอนไม่มีเน็ต (แอป 2.9+)
-    P.put('/phone-pin', (req, res) => {
-      const value = phonePin(req.body.pin);
-      if (checkSecret(value, getSetting(db, 'pin_hash'))) throw bad('PIN มือถือต้องไม่ซ้ำกับ PIN เว็บ');
-      db.transaction(() => {
-        setSetting(db, 'phone_pin_hash', hashSecret(value));
-        setSetting(db, 'phone_pin_length', value.length);
-      })();
-      poke(null);
-      res.json({ ok: true });
     });
 
     // เพดานเวลาที่ให้จากบนเครื่องได้ต่อวัน (0 = ให้จากบนเครื่องไม่ได้เลย)

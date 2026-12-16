@@ -425,6 +425,10 @@ const MIGRATIONS = [
       CREATE INDEX phone_actions_phone_at ON phone_actions(phone_id, at);
     `);
   },
+  // เลิกใช้ PIN มือถือแยก — มือถือลูกกลับมาใช้ PIN ผู้ปกครองตัวเดียวกับเว็บ
+  (db) => {
+    db.prepare("DELETE FROM settings WHERE key IN ('phone_pin_hash', 'phone_pin_length')").run();
+  },
 ];
 
 export function minutesFromName(name) {

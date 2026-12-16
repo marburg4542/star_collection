@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
-import { returnSummary, silentHint, today, versionAtLeast } from '../screen.js';
+import { returnSummary, silentHint, today } from '../screen.js';
 import { checkSecret } from '../auth.js';
 
 let server;
@@ -890,34 +890,19 @@ test('วันที่ตามนาฬิกาเซิร์ฟเวอ�
   assert.equal(await grantOf(), before);
 });
 
-test('PIN มือถือ: แยกจาก PIN เว็บ และส่งให้เฉพาะแอป 2.9 ขึ้นไป', async () => {
-  assert.ok(versionAtLeast('2.10', '2.9') && versionAtLeast('2.9', '2.9') && !versionAtLeast('2.8', '2.9') && !versionAtLeast(undefined, '2.9'));
-  const v29 = { 'x-kidlock-version': '2.9' };
-  assert.equal((await mom.get('/api/parent/phones')).body.phonePin.set, false);
-  let st = (await phone.get('/api/phone/state', v29)).body;
-  assert.equal(st.pinKind, 'web', 'ยังไม่ตั้ง PIN มือถือ → ใช้ PIN เว็บไปก่อน');
+test('มือถือลูกได้แฮชของ PIN ผู้ปกครอง + จำนวนหลัก (PIN 4–8 หลัก)', async () => {
+  let st = (await phone.get('/api/phone/state', { 'x-kidlock-version': '2.9' })).body;
   assert.ok(checkSecret('4321', st.pinHash));
   assert.equal(st.pinLength, 4);
-
-  assert.equal((await kidPhone.put('/api/parent/phone-pin', { pin: '246810' })).status, 401, 'เด็กตั้งเองไม่ได้');
-  assert.equal((await mom.put('/api/parent/phone-pin', { pin: '1234' })).status, 400, 'ต้อง 6–8 หลัก');
+  assert.equal((await mom.put('/api/parent/pin', { currentPin: '4321', newPin: '123' })).status, 400, 'สั้นเกิน');
+  assert.equal((await mom.put('/api/parent/pin', { currentPin: '4321', newPin: '123456789' })).status, 400, 'ยาวเกิน');
   assert.equal((await mom.put('/api/parent/pin', { currentPin: '4321', newPin: '864200' })).status, 200);
-  assert.equal((await mom.put('/api/parent/phone-pin', { pin: '864200' })).status, 400, 'ห้ามซ้ำกับ PIN เว็บ');
-  assert.equal((await mom.put('/api/parent/phone-pin', { pin: '2468101' })).status, 200);
-  assert.equal((await mom.put('/api/parent/pin', { currentPin: '864200', newPin: '2468101' })).status, 400, 'PIN เว็บก็ห้ามซ้ำกับ PIN มือถือ');
+  assert.equal((await mom.get('/api/status')).body.pinLength, 6);
+  st = (await phone.get('/api/phone/state')).body;
+  assert.ok(checkSecret('864200', st.pinHash));
+  assert.equal(st.pinLength, 6);
+  assert.equal((await mom.put('/api/parent/phone-pin', { pin: '246810' })).status, 404, 'เลิกใช้ PIN มือถือแยกแล้ว');
   assert.equal((await mom.put('/api/parent/pin', { currentPin: '864200', newPin: '4321' })).status, 200);
-  assert.equal((await mom.get('/api/status')).body.pinLength, 4);
-  assert.equal((await mom.get('/api/parent/phones')).body.phonePin.set, true);
-
-  st = (await phone.get('/api/phone/state', v29)).body;
-  assert.equal(st.pinKind, 'phone');
-  assert.equal(st.pinLength, 7);
-  assert.ok(checkSecret('2468101', st.pinHash));
-  assert.ok(!checkSecret('4321', st.pinHash), 'แฮชของ PIN เว็บไม่ออกไปที่เครื่องรุ่นใหม่');
-  assert.equal((await phone.get('/api/phone/state', { 'x-kidlock-version': '2.10' })).body.pinKind, 'phone');
-  const old = (await phone.get('/api/phone/state', { 'x-kidlock-version': '2.8' })).body;
-  assert.equal(old.pinKind, 'web', 'แอป 2.8 มีแป้น 4 หลัก ใส่ PIN มือถือไม่ได้ จึงยังได้ PIN เว็บ');
-  assert.equal((await phone.get('/api/phone/state')).body.pinKind, 'web');
 });
 
 test('ทำจากบนเครื่อง: เพดานเวลาที่ให้ต่อวัน แจ้งผู้ปกครองทุกครั้ง และเก็บประวัติ', async () => {

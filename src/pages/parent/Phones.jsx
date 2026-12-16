@@ -12,7 +12,7 @@ import { ReportSheet } from './phones/ReportSheet.jsx';
 import { WebBlockSheet } from './phones/WebBlockSheet.jsx';
 import { AppBlockSheet, RulesSheet } from './phones/RulesSheets.jsx';
 import { AddPhoneSheet } from './phones/AddPhoneSheet.jsx';
-import { PhoneSecurityCard } from './phones/PhoneSecurity.jsx';
+import { GrantCapRow } from './phones/GrantCap.jsx';
 
 // แผนที่ใช้ Leaflet (~150 KB) — โหลดเฉพาะตอนกดเปิด
 const FamilyMap = lazy(() => import('./FamilyMap.jsx'));
@@ -76,7 +76,7 @@ export default function Phones() {
           </button>
         </div>
       )}
-      {info.phones.length > 0 && <PhoneSecurityCard info={info} onChanged={load} />}
+      {info.phones.length > 0 && <GrantCapRow cap={info.phoneGrantCap ?? 180} onChanged={load} />}
       <WebBlockSheet open={webOpen} onClose={() => setWebOpen(false)} />
       {mapOpen && (
         <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-paper"><Spinner /></div>}>
@@ -114,7 +114,7 @@ export default function Phones() {
   );
 }
 
-// ---------- PIN มือถือ + เพดานเวลาที่ให้จากบนเครื่อง ----------
+// ---------- คำขอเวลาเพิ่มจากเครื่องลูก ----------
 
 function TimeRequestCard({ request, kid, onDone }) {
   const [busy, setBusy] = useState(false);
