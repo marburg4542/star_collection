@@ -1,7 +1,7 @@
 {
-  "version": "2.8",
-  "apk": "/kidlock/kidlock-2.8.apk",
+  "version": "2.9",
+  "apk": "/kidlock/kidlock-2.9.apk",
   "component": "site.personalproj.kidlock/.admin.KidLockAdminReceiver",
   "checksum": "Q-I54xZDjQSjArtJnVoP5YZr_Rze3ZRYmZYZTYaanQA",
-  "sha256": "2d008ce7673c031c3303ddefe5a2b9e6624db86c85d2dffc6ed077041aa76cf3"
+  "sha256": "83a81a43d07859b799d61a3ad369455def427da494a7dfc29b18bc0aa9ea7415"
 }
